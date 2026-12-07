@@ -78,9 +78,10 @@ Nodes discover and connect to peers and relay transactions and blocks to one ano
 
 If the entire supply is distributed at genesis, later rewards must draw on existing funds, such as fees already paid to miners. The 2 CM example below starts with a reward already credited to the ledger.
 
-### Balances halve after four years without a transaction
+### Balances halve every four years without a transaction
 
-When an address goes four full years without a transaction, its balance is halved. For example, an address holding 8 CM has 4 CM when the four years are up.
+For every four full years that an address goes without a transaction, its remaining balance halves. Relative to the balance at the start of that period of inactivity, `1/2` remains after 4 years, `1/4` after 8 years, `1/8` after 12 years, and so on.
+For example, an address that starts with 8 CM and remains inactive has 4 CM after 4 years, 2 CM after 8 years, and 1 CM after 12 years.
 For subsequent payments, nodes check that the reduced balance covers the transfer amount and the fee. The per-transfer limit still follows its existing formula.
 
 ## Transaction addresses and hash chains
@@ -311,7 +312,7 @@ Test the 20-second and 120-second intervals under the same block load. Measure h
 
 ## Open protocol questions
 
-- **How should nodes apply the four-year rule?** The protocol still needs to define when the period starts, how nodes measure it on-chain, which transactions reset it, whether further inactivity triggers another halving, how to round an odd number of yao, and where the deducted funds go.
+- **How should nodes apply the four-year rule?** The protocol still needs to define when the period starts, how nodes measure it on-chain, which transactions reset it, how to round an odd number of yao, and where the deducted funds go.
 - **How should nodes verify the fee for each payment?** The protocol needs a way to identify which adjustments belong to a given `PAY` at settlement and to specify how many yao each additional rewind step is worth.
 - **How should nodes identify a reward and its authorization?** An address, amount, and height may be insufficient to identify a unique reward. If the same chain value appears in several address expansions, a `REWIND` target may also have several possible owners. The protocol needs unique references and a rule preventing a single authorization from being reused for different payments.
 - **How should nodes check the maximum rewind count?** Enforcing `cumulative steps ≤ N` requires an initial chain length that nodes can verify. The protocol must also specify the verification work allowed per adjustment and per block.
