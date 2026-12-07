@@ -1,5 +1,7 @@
 # CryptoMathWealth · 加密数学币
 
+**简体中文** | [English](README.en.md)
+
 > 比特币不完美，软分叉也解决不了问题！
 
 CryptoMathWealth（CM）是一份区块链协议草案，每个版本选用一种底层哈希算法。
