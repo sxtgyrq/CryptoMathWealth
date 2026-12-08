@@ -56,12 +56,11 @@ Nodes identify duplicates by the 32 raw bytes of the hash. Once the valid chain 
    **A hash can serve as a rewind target only once.** Once a block records this adjustment, the rewind seed for the first hash is public and miners reject any further rewind of that hash.
    The second hash becomes the current chain value and the on-chain count increases from 196 to 616. The remainder `616 % 256 = 104` matches byte `0x68`.
 5. **Assemble the on-chain digest.** Encode each of the 32 remainders as one byte and concatenate them in order from `00` through `31` to obtain the 32-byte value for comparison.
-6. **Publish and settle the payment.** Once the adjustments are on-chain, A broadcasts the original `PAY`. Miners recompute its SHA-256 digest and compare it byte for byte with the value assembled from the on-chain counts. If all bytes match, they check the source reward, spending height, per-transfer limit, and fee. Once they verify that the payment has not already settled and that the balance covers it, a miner can include it in a block. B receives 1 CM, and the miner producing that block earns the 420 yao fee.
+6. **Publish and settle the payment.** Once the adjustments are on-chain, A broadcasts the original `PAY`. Miners recompute its SHA-256 digest and compare it byte for byte with the value assembled from the on-chain counts. If all bytes match, they check the source reward, spending height, per-transfer limit, and fee. Once they verify that the payment has not already settled and that the balance covers it, a miner can include it in a block. B receives 1 CM, and the 420 yao fee goes into the block’s fee total. The rewind matching rule selects the receiving address.
 
 [Full scripts and calculations for this payment](#a-pays-b-1-cm)
 
-For each block, sum the `count` fields of all its valid `REWIND` scripts, add 1, and multiply by the number of leading zero bits in the block’s mining hash.
-A candidate block is eligible to compete only if the total fees from its valid `PAY` scripts are positive. When the block joins the chain, its miner earns those fees.
+A candidate block needs a valid fee-paying `PAY` and at least one newly disclosed rewind value that meets the current similarity threshold. Compare the new values with the parent block hash bit by bit. The qualifying value with the most matches determines who can produce the block and collect its fees. See [Mining and block selection](#mining-and-block-selection).
 
 The goal is a decentralized peer-to-peer (P2P) network similar to Bitcoin’s. The rules specified in this draft take precedence. Bitcoin serves as the design reference for the remaining mechanisms.
 Nodes discover and connect to peers and relay transactions and blocks to one another. Each full node independently validates the data it receives and synchronizes a blockchain that satisfies the protocol rules.
@@ -76,7 +75,7 @@ Nodes discover and connect to peers and relay transactions and blocks to one ano
 | Genesis block | Block numbering starts at 1. The genesis block fixes the total supply. |
 | Example genesis allocation | The developer’s Base58 transaction address receives 100 million CM. In this example the genesis reward equals the entire supply. |
 
-If the entire supply is distributed at genesis, later rewards must draw on existing funds, such as fees already paid to miners. The 2 CM example below starts with a reward already credited to the ledger.
+If the entire supply is distributed at genesis, later rewards must draw on existing funds, such as previously settled transaction fees. The 2 CM example below starts with a reward already credited to the ledger.
 
 ### Balances halve every four years without a transaction
 
@@ -122,8 +121,8 @@ After the hashes match, miners verify the ledger entries. They check `R_yao`, `h
 Nodes independently enforce the [per-transfer limit](#per-transfer-limit) and verify the miner fee against the additional rewind steps attributable to the payment. A payment is invalid if its fields or limit condition violate the protocol.
 
 A given `PAY` can settle only once on the same valid chain. Nodes identify duplicates by transaction hash and process payments in block order, checking that the available balance covers both the amount and the fee.
-When a validated `PAY` is included, a single ledger update debits the sender for the amount plus the fee, credits the recipient with the amount, credits the block’s miner with the fee, and marks the payment as settled.
-The miner’s fee income is the sum of the fees from all `PAY` scripts settled in that block. If the chain reorganizes, nodes roll back the debits, credits, rewind records, and settlement markers for the reverted blocks together.
+When a valid `PAY` is included, nodes debit the sender for the amount plus the fee, credit the recipient with the amount, and mark the payment as settled.
+The block’s fee total `F` is the sum of the fees from all `PAY` scripts settled in it. Once the receiving address is selected, nodes credit it with `F` exactly once. Settlement and fee distribution take effect with the block. A chain reorganization rolls back the corresponding debits, credits, rewind records, and settlement markers together.
 
 The miner looks up the current chain record using the first hash and reads its address, chain index, and cumulative count.
 The initial chain value comes from the verified `EXPAND`, and the initial count is 0. The `count` field must be a positive integer. A wallet can check the remaining steps using its own record of `N`. The current `EXPAND` contains only the address and chain endpoints, so nodes cannot determine `N` from those fields alone.
@@ -131,7 +130,7 @@ Starting from the rewind seed, the miner computes exactly `count` SHA-256 iterat
 
 Nodes check previously disclosed rewinds in the order scripts appear in the block. For every hash produced along the forward verification path, its predecessor can be computed from the disclosed seed.
 Each resulting hash may appear only once on this path. If a valid on-chain record has already disclosed the rewind seed for any such hash, nodes reject the adjustment.
-On acceptance, nodes record all these disclosures, update the current chain value and cumulative count, and add the script’s `count` to the block’s total rewind steps in the same update. Resubmitting the same target later in the same block or in a subsequent block has no effect on state or score.
+On acceptance, nodes record the disclosures and update the current value and cumulative step count together. The new value disclosed by this `REWIND` can compete in this block’s similarity comparison. A duplicate target in this or a later block cannot update state or compete again.
 
 ### A pays B 1 CM
 
@@ -212,9 +211,9 @@ H[0, 999804] = 76a405998b461770d2f51a8b95e3a7f9b68b155cdc24ab5274f90071623cdf48
 
 Applying SHA-256 to the first value above 420 times produces the second. Once the miner accepts the adjustment, the cumulative count is `196 + 420 = 616`. Its remainder, `104`, matches the first byte of the transaction hash, `0x68`. At the example fee rate, the 420 additional steps correspond to a miner fee of 420 yao.
 
-Suppose block `499999` includes a valid `PAY` from another user who pays a positive fee, making the block eligible to compete. A’s adjustment is the only `REWIND` in the block, so the block records `616 − 196 = 420` additional steps. Its PoW score multiplier is `1 + 420 = 421`. A’s own `PAY` is disclosed later.
+Suppose block `499999` includes another user’s valid fee-paying `PAY`. A’s adjustment is the only `REWIND` in this block. It adds `616 − 196 = 420` steps, and its newly disclosed value meets the current similarity threshold. The on-chain record ties this value to A, so A receives this block’s fees. A’s own `PAY` is disclosed later.
 
-**Publish and verify PAY.** A now broadcasts the original script. Suppose block `500000` contains only this `PAY`. Its rewind total is 0: the previous block already received credit for the 420 steps.
+**Publish and verify PAY.** A now broadcasts the original script. Suppose block `500000` includes A’s `PAY` and a valid `REWIND` from address C. C’s newly disclosed value meets the current threshold and is the closest match to the hash of block `499999`. A’s value was disclosed in block `499999` and cannot compete again in this block.
 In block `500000`, the miner concatenates the 32 on-chain remainders in index order and independently hashes the received `PAY` with SHA-256. In this example, both produce the following hexadecimal value.
 
 ```text
@@ -231,7 +230,7 @@ The miner reads the actual rewind counts from A’s on-chain records and compare
 
 After all 32 bytes match, the miner verifies from the block records that both versions are 1 and calculates a limit of 100000000 yao.
 This 1 CM transfer meets the limit exactly. An extra 1 yao would cause the payment to be rejected.
-The 420 steps account for a fee of 420 yao at the example rate. When block `500000` settles the payment, A spends a total of `100000420 yao`, B receives `100000000 yao`, and the miner who produces that block earns `420 yao`.
+The 420 steps account for a fee of 420 yao at the example rate. When block `500000` settles the payment, A spends a total of `100000420 yao`, B receives `100000000 yao`, and address C receives the `420 yao` fee for this payment.
 
 ## Per-transfer limit
 
@@ -273,33 +272,25 @@ If A builds this payment, both the recipient’s amount and `v_s` change. A must
 
 ## Mining and block selection
 
-When users initiate transactions, their verifiable on-chain rewind steps contribute to the proof-of-work (PoW) score used to select blocks.
-The aim is to reduce the concentration of block production in large mining farms.
+An address holder can compete for the right to produce a block by disclosing a previously private rewind value from their hash chain. Let `P` be the parent block hash and `V` the new value (the second hash) first disclosed by a valid `REWIND count old_value new_value` in the candidate block. Both are 32 raw bytes.
 
-**Eligibility.** Nodes sum the fees from all `PAY` scripts that can validly settle in a candidate block. Let `F` be that sum in yao.
-Only a valid candidate with `F > 0` can compete. If no miner submits an eligible candidate, the network waits and the chain stays at its previous height.
-
-Each valid `REWIND` contributes the additional steps specified by its `count`. In version 1, miners use SHA-256 to mine candidate blocks.
-Let `S` be the sum of the `count` fields of all valid `REWIND` scripts in this block, counting each once. Let `Z` be the number of leading zero bits in its mining hash.
+**How close is the match?** Compare all 256 bits of `V` and `P` at corresponding positions. Two zeros or two ones score one point. A difference scores zero. The total ranges from 0 to 256.
 
 ```text
-block score = (1 + S) × Z
+score(V, P) = 256 − popcount(V XOR P)
 ```
 
-**Empty blocks.** With no `PAY` and no `REWIND`, `S = 0` and the formula gives `Z`. Since total fees are `F = 0`, an empty block is ineligible.
-A block containing only `REWIND` scripts also has no fees to settle, so it is ineligible even if its rewind total is positive.
+Here `popcount` counts the one bits in the XOR result, giving the number of positions at which the inputs differ. The `count` field in `REWIND` verifies the number of rewind steps. Only the 256-bit comparison contributes to the mining score.
 
-**Blocks containing only `PAY`.** Here `S = 0`. If total fees are positive, the block is eligible and scores `(1 + 0) × Z = Z`.
-For example, if block `500000` above has 4 leading zero bits, it scores **4 points**. Its miner also earns the **420 yao** fee from the `PAY`.
+1. **Check eligibility.** Nodes validate each `REWIND` in the candidate block and score each newly disclosed value separately. If `D` is the current similarity threshold, a value qualifies when `score(V, P) ≥ D`. The block must also contain valid `PAY` scripts ready to settle with total fees `F > 0`.
+2. **Identify the winning address.** The block’s score is its highest qualifying match. Eligible blocks compete by that score within the same round on the same parent. For a unique winner, nodes look up the old value consumed by the winning `REWIND`, find its chain record verified by `EXPAND`, and read the owning Base58 address. That address earns the right to produce the block.
+3. **Settle the fees.** When the winning block joins the chain, its winning address receives `F`, the total fees from all `PAY` scripts settled in that block, in a single credit. Values already disclosed in earlier blocks cannot compete again.
 
-Among valid, eligible candidates competing in the same round on the same parent block, the highest-scoring block wins. Tie-breaking and fork choice remain open questions, listed below.
+**When does the chain wait?** A candidate containing only `PAY`, or one whose best `REWIND` score is below `D`, must wait for a qualifying value before it can join the chain. A block containing only `REWIND` and an empty block are also ineligible because `F = 0`. With no eligible candidate, the chain stays at its previous height.
 
-Count leading zeros in **binary bits**, as described in Section 4 of the Bitcoin white paper. Start at the most significant bit of the 256-bit hash and count consecutive zeros.
-For example, the hexadecimal prefix `0001` corresponds to the binary prefix `0000 0000 0000 0001` and has 15 leading zero bits. CryptoMathWealth uses that count for scoring. Bitcoin nodes validate PoW by checking that the entire block header hash, interpreted as a number, is less than or equal to the target encoded by `nBits`.
-[Bitcoin white paper, Section 4](https://bitcoin.org/bitcoin.pdf#page=3) · [Bitcoin developer reference](https://developer.bitcoin.org/reference/block_chain.html#target-nbits)
+**Example.** Suppose two valid rewind values both match the first 31 bytes of the parent hash. Its last byte is `0x0f`. The rewind value for address C ends in `0x8f`, which differs in one bit and scores **255**. The value for address E ends in `0x0c`, which differs in two bits and scores **254**. If the threshold is 254, these are the only candidates in the round, and the block settles 420 yao in fees, C earns the right to produce the block and receives **420 yao**.
 
-Suppose miners A and B each submit a candidate with a valid fee-paying `PAY`. Miner A includes two valid `REWIND` scripts with counts of 180 and 420. Its hash has 3 leading zero bits, giving a score of `(1 + 180 + 420) × 3 = 1803`.
-Miner B includes one valid `REWIND` with a count of 331. Its hash has 4 leading zero bits, giving `(1 + 331) × 4 = 1328`. If these are the only two eligible candidates in the round, miner A wins.
+**Difficulty adjustment.** The similarity threshold `D` adjusts every **10 days**. The target average block interval is 2 minutes. Bitcoin mainnet adjusts its block header hash target every 2,016 blocks based on elapsed time, with a target period of about two weeks. CryptoMathWealth draws on this idea of periodic difficulty adjustment. [Bitcoin difficulty adjustment](https://developer.bitcoin.org/devguide/block_chain.html#proof-of-work)
 
 ### Global P2P network and a proposed 20-second block interval
 
@@ -316,7 +307,7 @@ Test the 20-second and 120-second intervals under the same block load. Measure h
 - **How should nodes verify the fee for each payment?** The protocol needs a way to identify which adjustments belong to a given `PAY` at settlement and to specify how many yao each additional rewind step is worth.
 - **How should nodes identify a reward and its authorization?** An address, amount, and height may be insufficient to identify a unique reward. If the same chain value appears in several address expansions, a `REWIND` target may also have several possible owners. The protocol needs unique references and a rule preventing a single authorization from being reused for different payments.
 - **How should nodes check the maximum rewind count?** Enforcing `cumulative steps ≤ N` requires an initial chain length that nodes can verify. The protocol must also specify the verification work allowed per adjustment and per block.
-- **How should miners choose a chain and control block timing?** The set of eligible candidates to compare, tie-breaking, fork choice, and block interval adjustment still need rules. The 2-minute target is an average.
+- **How should nodes handle ties, forks, and difficulty adjustments?** Open questions include ties between addresses in one block or between blocks on the same parent, proof that the producer controls the winning address, which competing blocks to compare, and fork choice. The initial threshold, on-chain boundaries for each 10-day period, observations used, and adjustment formula also need to be specified.
 - **How can the first fee-paying transaction settle?** If the first fee-paying `PAY` after genesis needs its `REWIND` included in an earlier block, and there is no other fee-paying `PAY` ready to settle, the next block cannot qualify. The protocol still needs to define how the genesis state provides the first fee-paying transaction that can settle.
 - **How should hash chains be renewed or upgraded?** The protocol needs a rule for changing addresses when too few rewind steps remain. If SHA-256 faces a practical preimage attack, the project plans to upgrade the algorithm. The activation height and migration rules for old address balances and in-progress transactions remain open. The version 2 example illustrates the transfer-limit calculation. That version’s rules will define its hash algorithm and script format.
 
