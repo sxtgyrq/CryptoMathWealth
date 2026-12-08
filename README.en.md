@@ -9,7 +9,7 @@ The protocol starts at version 1, which uses SHA-256. After a hash algorithm upg
 
 The target average block interval is 2 minutes. The addresses, hash-chain rewinds, and transaction scripts below use version 1.
 
-Miners and currency holders share responsibility for proof of work (PoW).
+The protocol has no dedicated miner role. Address holders adjust their own hash chains, and full nodes independently verify transactions and rewinds.
 
 This example derives 32 hash chains from `CyrptoMathWealth`. Append a two-digit decimal index from `00` through `31` to the seed to obtain each chain’s seed text: `CyrptoMathWealth00`, `CyrptoMathWealth01`, …, `CyrptoMathWealth30`, `CyrptoMathWealth31`.
 
@@ -23,7 +23,7 @@ v[j]    = H[j, N]                  (j from 0 to 31)
 ```
 
 The endpoint `v[j]` is a 32-byte SHA-256 digest and serves as the subaddress for that chain.
-To rewind a chain, the holder supplies an earlier hash from the same chain. Starting from that value, the miner applies SHA-256 once per rewind step and checks that the result equals the chain value before the rewind.
+To rewind a chain, the holder supplies an earlier hash from the same chain. Starting from that value, the node applies SHA-256 once per rewind step and checks that the result equals the chain value before the rewind.
 To derive the transaction address, concatenate the raw bytes of the 32 original endpoints in index order from `00` through `31`. Hash those 1,024 bytes once with SHA-256 and encode the 32 raw digest bytes in Base58.
 
 **Across the entire blockchain, a given SHA-256 hash value may be rewound at most once.**
@@ -33,7 +33,7 @@ Nodes identify duplicates by the 32 raw bytes of the hash. Once the valid chain 
 
 **Example: A pays B 1 CM (100,000,000 yao).**
 
-1. **Prepare the payment.** A receives a reward of `200000000 yao` (2 CM) in block `250000`. A prepares a `PAY` script locally to pay B `100000000 yao` in block `500000`, with a separate miner fee of `420 yao`. Both blocks use protocol version 1.
+1. **Prepare the payment.** A receives a reward of `200000000 yao` (2 CM) in block `250000`. A prepares a `PAY` script locally to pay B `100000000 yao` in block `500000`, with a separate transaction fee of `420 yao`. Both blocks use protocol version 1.
 2. **Compute the transaction hash.** Before broadcasting the script, A hashes the raw bytes of the entire `PAY` line once with SHA-256 to obtain the 32-byte transaction hash.
 3. **Publish the subaddresses.** If A’s address expansion is not already on-chain, A broadcasts an `EXPAND` script containing address A followed by all 32 subaddresses in order from `00` through `31`.
 
@@ -52,15 +52,15 @@ Nodes identify duplicates by the 32 raw bytes of the hash. Once the valid chain 
    REWIND 420 76a405998b461770d2f51a8b95e3a7f9b68b155cdc24ab5274f90071623cdf48 1a9bd1ed4759aebb85b9ddc0e0c9d1edf339c1409d5f4c8c4424c235614d9a24
    ```
 
-   Starting with the 32 raw bytes of the second hash, the miner applies SHA-256 exactly 420 times. The result must equal the first hash.
-   **A hash can serve as a rewind target only once.** Once a block records this adjustment, the rewind seed for the first hash is public and miners reject any further rewind of that hash.
+   Starting with the 32 raw bytes of the second hash, the node applies SHA-256 exactly 420 times. The result must equal the first hash.
+   **A hash can serve as a rewind target only once.** Once a block records this adjustment, the rewind seed for the first hash is public and nodes reject any further rewind of that hash.
    The second hash becomes the current chain value and the on-chain count increases from 196 to 616. The remainder `616 % 256 = 104` matches byte `0x68`.
 5. **Assemble the on-chain digest.** Encode each of the 32 remainders as one byte and concatenate them in order from `00` through `31` to obtain the 32-byte value for comparison.
-6. **Publish and settle the payment.** Once the adjustments are on-chain, A broadcasts the original `PAY`. Miners recompute its SHA-256 digest and compare it byte for byte with the value assembled from the on-chain counts. If all bytes match, they check the source reward, spending height, per-transfer limit, and fee. Once they verify that the payment has not already settled and that the balance covers it, a miner can include it in a block. B receives 1 CM, and the 420 yao fee goes into the block’s fee total. The rewind matching rule selects the receiving address.
+6. **Publish and settle the payment.** Once the adjustments are on-chain, A broadcasts the original `PAY`. Nodes recompute its SHA-256 digest and compare it byte for byte with the value assembled from the on-chain counts. If all bytes match, they check the source reward, spending height, per-transfer limit, and fee. Once they verify that the payment has not already settled and that the balance covers it, nodes accept it for inclusion. B receives 1 CM, and the 420 yao fee goes into the block’s fee total. Nodes verify the claiming address’s 32 rewind remainders to establish entitlement.
 
 [Full scripts and calculations for this payment](#a-pays-b-1-cm)
 
-A candidate block needs a valid fee-paying `PAY` and at least one newly disclosed rewind value that meets the current similarity threshold. Compare the new values with the parent block hash bit by bit. The qualifying value with the most matches determines who can produce the block and collect its fees. See [Mining and block selection](#mining-and-block-selection).
+A candidate block needs a valid fee-paying `PAY` and at least one newly disclosed rewind value that meets the current similarity threshold. Nodes first select the qualifying value `W` closest to the parent block hash. They then verify that the fee claimant’s own rewind adjustment matches `W` exactly. See [Rewind matching and fee entitlement](#rewind-matching-and-fee-entitlement).
 
 The goal is a decentralized peer-to-peer (P2P) network similar to Bitcoin’s. The rules specified in this draft take precedence. Bitcoin serves as the design reference for the remaining mechanisms.
 Nodes discover and connect to peers and relay transactions and blocks to one another. Each full node independently validates the data it receives and synchronizes a blockchain that satisfies the protocol rules.
@@ -99,7 +99,7 @@ The sender and recipient in `PAY` and the first address argument in `EXPAND` use
 The 32 subaddresses are used primarily for signing transactions. The final address commits to both their values and their order.
 
 Let `c[j]` be the cumulative on-chain rewind count for subaddress `j`. Take each count modulo 256 and encode the remainder as a single byte.
-Miners concatenate the 32 bytes in subaddress order and compare them directly with the SHA-256 digest of the transaction script.
+Nodes concatenate the 32 bytes in subaddress order and compare them directly with the SHA-256 digest of the transaction script.
 
 ```text
 b[j] = c[j] % 256                       (j from 0 to 31)
@@ -115,18 +115,18 @@ Rewinding chain `j` by `d` steps from `H[j, i]` reaches `H[j, i − d]`. Applyin
 
 A first computes the SHA-256 digest of the original `PAY` locally. If A’s address expansion is missing from the blockchain, A broadcasts `EXPAND`. Nodes verify the address before recording the expansion. If the record already exists, A reuses it.
 A checks the cumulative counts for all 32 chains in index order, adjusting them until every remainder matches its target byte. After the adjustments are recorded in a block, A broadcasts the original `PAY`.
-Miners read A’s 32 on-chain counts as they stand immediately before executing that `PAY`, reduce each modulo 256, and concatenate the resulting bytes in index order. They hash the raw bytes of the received `PAY` once with SHA-256 and compare the result byte for byte with those 32 bytes.
+Nodes read A’s 32 on-chain counts as they stand immediately before executing that `PAY`, reduce each modulo 256, and concatenate the resulting bytes in index order. They hash the raw bytes of the received `PAY` once with SHA-256 and compare the result byte for byte with those 32 bytes.
 
-After the hashes match, miners verify the ledger entries. They check `R_yao`, `h`, and `v_h` against the reward record, and `s` and `v_s` against the block that includes the payment.
-Nodes independently enforce the [per-transfer limit](#per-transfer-limit) and verify the miner fee against the additional rewind steps attributable to the payment. A payment is invalid if its fields or limit condition violate the protocol.
+After the hashes match, nodes verify the ledger entries. They check `R_yao`, `h`, and `v_h` against the reward record, and `s` and `v_s` against the block that includes the payment.
+Nodes independently enforce the [per-transfer limit](#per-transfer-limit) and verify the transaction fee against the additional rewind steps attributable to the payment. A payment is invalid if its fields or limit condition violate the protocol.
 
 A given `PAY` can settle only once on the same valid chain. Nodes identify duplicates by transaction hash and process payments in block order, checking that the available balance covers both the amount and the fee.
 When a valid `PAY` is included, nodes debit the sender for the amount plus the fee, credit the recipient with the amount, and mark the payment as settled.
-The block’s fee total `F` is the sum of the fees from all `PAY` scripts settled in it. Once the receiving address is selected, nodes credit it with `F` exactly once. Settlement and fee distribution take effect with the block. A chain reorganization rolls back the corresponding debits, credits, rewind records, and settlement markers together.
+The block’s fee total `F` is the sum of the fees from all `PAY` scripts settled in it. Once nodes verify that the claiming address’s 32 rewind-remainder bytes equal the selected `W` in full, they credit `F` to that address exactly once. A chain reorganization rolls back the affected payments, fee credits, rewind records, and settlement markers together.
 
-The miner looks up the current chain record using the first hash and reads its address, chain index, and cumulative count.
+The node looks up the current chain record using the first hash and reads its address, chain index, and cumulative count.
 The initial chain value comes from the verified `EXPAND`, and the initial count is 0. The `count` field must be a positive integer. A wallet can check the remaining steps using its own record of `N`. The current `EXPAND` contains only the address and chain endpoints, so nodes cannot determine `N` from those fields alone.
-Starting from the rewind seed, the miner computes exactly `count` SHA-256 iterations, using the previous iteration’s raw bytes each time, and compares the final result byte for byte with the target hash.
+Starting from the rewind seed, the node computes exactly `count` SHA-256 iterations, using the previous iteration’s raw bytes each time, and compares the final result byte for byte with the target hash.
 
 Nodes check previously disclosed rewinds in the order scripts appear in the block. For every hash produced along the forward verification path, its predecessor can be computed from the disclosed seed.
 Each resulting hash may appear only once on this path. If a valid on-chain record has already disclosed the rewind seed for any such hash, nodes reject the adjustment.
@@ -136,7 +136,7 @@ On acceptance, nodes record the disclosures and update the current value and cum
 
 Suppose A received a 2 CM reward in block `250000` and has not spent any of it. When A spends it in block `500000`, both the current protocol version and the version at which the reward was recorded are 1.
 The limit is `max(1, floor(200000000 × (1 − 250000 / 500000)^(1/1))) = 100000000 yao`, or 1 CM.
-B receives `100000000 yao` (1 CM), and A pays a separate miner fee of `420 yao`.
+B receives `100000000 yao` (1 CM), and A pays a separate transaction fee of `420 yao`.
 This example assumes **1 yao per rewind step**. The [per-transfer limit after an upgrade](#per-transfer-limit-after-an-upgrade) shows what happens if the same reward is spent under version 2.
 
 The table uses public example seeds so anyone can reproduce the addresses. Append each two-digit index from `00` through `31` to each seed. For every chain in this example, `N = 1,000,000` iterations follow the starting hash.
@@ -148,7 +148,7 @@ Concatenate the raw bytes of the 32 endpoints in index order, apply SHA-256 once
 | B | `CM-example-B` | `EVZaCTr4PYAYAf8kePLJTiZp387Ntq2fcZ5s5tFuUXD2` |
 
 **Original transaction script.** A prepares the following line locally. The field `R_yao` is the reward amount. The fields `h` and `s` are the reward height and spending height, respectively.
-The amount immediately after the recipient address is `amount_yao`. The separate field `fee_yao` gives the miner fee.
+The amount immediately after the recipient address is `amount_yao`. The separate field `fee_yao` gives the transaction fee.
 The version in effect when spending is `v_s`, and the version when the reward was recorded is `v_h`. The `require` condition checks the per-transfer limit.
 Hash the UTF-8 bytes of the entire line, including the text of both Base58 addresses. Fields are separated by a single ASCII space, and the line has no trailing newline.
 
@@ -209,12 +209,12 @@ H[0, 999384] = 1a9bd1ed4759aebb85b9ddc0e0c9d1edf339c1409d5f4c8c4424c235614d9a24
 H[0, 999804] = 76a405998b461770d2f51a8b95e3a7f9b68b155cdc24ab5274f90071623cdf48
 ```
 
-Applying SHA-256 to the first value above 420 times produces the second. Once the miner accepts the adjustment, the cumulative count is `196 + 420 = 616`. Its remainder, `104`, matches the first byte of the transaction hash, `0x68`. At the example fee rate, the 420 additional steps correspond to a miner fee of 420 yao.
+Applying SHA-256 to the first value above 420 times produces the second. Once the node accepts the adjustment, the cumulative count is `196 + 420 = 616`. Its remainder, `104`, matches the first byte of the transaction hash, `0x68`. At the example fee rate, the 420 additional steps correspond to a transaction fee of 420 yao.
 
-Suppose block `499999` includes another user’s valid fee-paying `PAY`. A’s adjustment is the only `REWIND` in this block. It adds `616 − 196 = 420` steps, and its newly disclosed value meets the current similarity threshold. The on-chain record ties this value to A, so A receives this block’s fees. A’s own `PAY` is disclosed later.
+Suppose block `499999` includes another user’s valid fee-paying `PAY`. A’s `REWIND` adds `616 − 196 = 420` steps. If its new value is the block’s only qualifying value, nodes select it as the fee target `W`. To claim the fees, a holder must still match `W` with their own address’s 32 rewind remainders. A discloses its own `PAY` later.
 
-**Publish and verify PAY.** A now broadcasts the original script. Suppose block `500000` includes A’s `PAY` and a valid `REWIND` from address C. C’s newly disclosed value meets the current threshold and is the closest match to the hash of block `499999`. A’s value was disclosed in block `499999` and cannot compete again in this block.
-In block `500000`, the miner concatenates the 32 on-chain remainders in index order and independently hashes the received `PAY` with SHA-256. In this example, both produce the following hexadecimal value.
+**Publish and verify PAY.** A now broadcasts the original script. Suppose block `500000` includes A’s `PAY` and a valid `REWIND` from address C. C’s newly disclosed value meets the threshold and is the closest match to the hash of block `499999`, making it the fee target `W` for block `500000`. A’s value was disclosed in block `499999` and cannot compete again in this block.
+In block `500000`, the node concatenates the 32 on-chain remainders in index order and independently hashes the received `PAY` with SHA-256. In this example, both produce the following hexadecimal value.
 
 ```text
 68c69a7b1b8207c8562d0b7bb9a6d48dda00f5848b9d581026e5e2cb275aae93
@@ -226,11 +226,11 @@ The 32 cumulative rewind counts modulo 256 should give the following decimal byt
 104, 198, 154, 123, 27, 130, 7, 200, 86, 45, 11, 123, 185, 166, 212, 141, 218, 0, 245, 132, 139, 157, 88, 16, 38, 229, 226, 203, 39, 90, 174, 147
 ```
 
-The miner reads the actual rewind counts from A’s on-chain records and compares each remainder with the corresponding expected value.
+The node reads the actual rewind counts from A’s on-chain records and compares each remainder with the corresponding expected value.
 
-After all 32 bytes match, the miner verifies from the block records that both versions are 1 and calculates a limit of 100000000 yao.
+After all 32 bytes match, the node verifies from the block records that both versions are 1 and calculates a limit of 100000000 yao.
 This 1 CM transfer meets the limit exactly. An extra 1 yao would cause the payment to be rejected.
-The 420 steps account for a fee of 420 yao at the example rate. When block `500000` settles the payment, A spends a total of `100000420 yao`, B receives `100000000 yao`, and address C receives the `420 yao` fee for this payment.
+At the example rate, 420 steps account for a fee of 420 yao. A spends `100000420 yao`, and B receives `100000000 yao`. Suppose this is the only `PAY` in block `500000`. The holder of address L adjusts its 32 chains. If nodes verify that L alone has 32 remainder bytes exactly equal to the `W` supplied by C, L receives the block’s `420 yao` in fees.
 
 ## Per-transfer limit
 
@@ -267,12 +267,12 @@ Keep the spending height at 500000 and compare two cases: version 1 is still in 
 | Version 2 | 2/1 = 2 | 50,000,000 | **0.5 CM** |
 
 Under version 2, the calculation is `max(1, floor(200000000 × (1 − 250000/500000)²)) = 50000000 yao`.
-A transfer of 50,000,000 yao is exactly at the limit. A transfer of 50,000,001 yao exceeds it. The miner fee is paid separately.
+A transfer of 50,000,000 yao is exactly at the limit. A transfer of 50,000,001 yao exceeds it. The transaction fee is paid separately.
 If A builds this payment, both the recipient’s amount and `v_s` change. A must therefore recompute the transaction hash and the corresponding rewind remainders for the new script.
 
-## Mining and block selection
+## Rewind matching and fee entitlement
 
-An address holder can compete for the right to produce a block by disclosing a previously private rewind value from their hash chain. Let `P` be the parent block hash and `V` the new value (the second hash) first disclosed by a valid `REWIND count old_value new_value` in the candidate block. Both are 32 raw bytes.
+Let `P` be the parent block hash and `V` the new value (the second hash) first disclosed by a valid `REWIND count old_value new_value` in the current candidate block. Both are 32 raw bytes. Each full node can independently verify the following rules.
 
 **How close is the match?** Compare all 256 bits of `V` and `P` at corresponding positions. Two zeros or two ones score one point. A difference scores zero. The total ranges from 0 to 256.
 
@@ -280,15 +280,21 @@ An address holder can compete for the right to produce a block by disclosing a p
 score(V, P) = 256 − popcount(V XOR P)
 ```
 
-Here `popcount` counts the one bits in the XOR result, giving the number of positions at which the inputs differ. The `count` field in `REWIND` verifies the number of rewind steps. Only the 256-bit comparison contributes to the mining score.
+Here `popcount` counts the one bits in the XOR result, giving the number of positions at which the inputs differ. The `count` field in `REWIND` verifies the number of rewind steps. Only the 256-bit comparison contributes to the similarity score.
 
 1. **Check eligibility.** Nodes validate each `REWIND` in the candidate block and score each newly disclosed value separately. If `D` is the current similarity threshold, a value qualifies when `score(V, P) ≥ D`. The block must also contain valid `PAY` scripts ready to settle with total fees `F > 0`.
-2. **Identify the winning address.** The block’s score is its highest qualifying match. Eligible blocks compete by that score within the same round on the same parent. For a unique winner, nodes look up the old value consumed by the winning `REWIND`, find its chain record verified by `EXPAND`, and read the owning Base58 address. That address earns the right to produce the block.
-3. **Settle the fees.** When the winning block joins the chain, its winning address receives `F`, the total fees from all `PAY` scripts settled in that block, in a single credit. Values already disclosed in earlier blocks cannot compete again.
+2. **Select the target `W`.** Among qualifying values in this block, nodes select the one with the most bits matching `P` and call it `W`. The example below assumes a unique highest score.
+3. **Claim the fees with your own address.** The claimant uses valid `REWIND` adjustments on their address’s 32 chains as needed. Nodes use that address’s chain records verified by `EXPAND` to read the cumulative rewind counts `c[j]` in order from `00` through `31`. They take each count modulo 256, encode each remainder as one byte, and concatenate the bytes in order. The claim must satisfy the following condition.
+
+   ```text
+   byte(c[0] % 256) || … || byte(c[31] % 256) == W
+   ```
+
+   All 32 bytes must match. Even a single differing bit invalidates the claim. Once nodes confirm entitlement, they credit the block’s fee total `F` to the claimant once. The address that supplies the target value and the address that claims the fees can differ. Matching determines fee entitlement only. Full nodes independently validate blocks under the protocol rules.
 
 **When does the chain wait?** A candidate containing only `PAY`, or one whose best `REWIND` score is below `D`, must wait for a qualifying value before it can join the chain. A block containing only `REWIND` and an empty block are also ineligible because `F = 0`. With no eligible candidate, the chain stays at its previous height.
 
-**Example.** Suppose two valid rewind values both match the first 31 bytes of the parent hash. Its last byte is `0x0f`. The rewind value for address C ends in `0x8f`, which differs in one bit and scores **255**. The value for address E ends in `0x0c`, which differs in two bits and scores **254**. If the threshold is 254, these are the only candidates in the round, and the block settles 420 yao in fees, C earns the right to produce the block and receives **420 yao**.
+**Example.** Suppose two valid rewind values both match the first 31 bytes of the parent hash. Its last byte is `0x0f`. The rewind value for address C ends in `0x8f`, which differs in one bit and scores **255**. The value for address E ends in `0x0c`, which differs in two bits and scores **254**. If the threshold is 254 and these are the only two candidate values in the block, C supplies the target `W`. If chain `31` of address L has a cumulative count of 399, its last byte matches because `399 % 256 = 143`, or `0x8f`. If L’s other 31 bytes also match and L is the only eligible claimant, L receives the block’s **420 yao** in fees.
 
 **Difficulty adjustment.** The similarity threshold `D` adjusts every **10 days**. The target average block interval is 2 minutes. Bitcoin mainnet adjusts its block header hash target every 2,016 blocks based on elapsed time, with a target period of about two weeks. CryptoMathWealth draws on this idea of periodic difficulty adjustment. [Bitcoin difficulty adjustment](https://developer.bitcoin.org/devguide/block_chain.html#proof-of-work)
 
@@ -298,7 +304,7 @@ The target interval is 2 minutes (120 seconds). A 20-second interval is a candid
 Nodes around the world can relay blocks hop by hop over peer connections. Bitcoin’s compact block relay uses transactions that peers have already received to reduce retransmission. During its PoW era, Ethereum targeted a block interval of approximately 13.3 seconds.
 [Bitcoin BIP 152](https://bips.dev/152/) · [Ethereum Merge documentation](https://ethereum.org/roadmap/merge/)
 
-Nodes on different continents may receive competing blocks in different orders. The protocol still needs a fork-choice rule for high-scoring candidates that arrive late.
+Nodes on different continents may receive competing blocks at the same height in different orders. The protocol still needs a fork-choice rule.
 Test the 20-second and 120-second intervals under the same block load. Measure how long it takes after publication for 95% and 99% of test nodes to finish validating a new block, and how often competing blocks appear at the same height.
 
 ## Open protocol questions
@@ -307,7 +313,8 @@ Test the 20-second and 120-second intervals under the same block load. Measure h
 - **How should nodes verify the fee for each payment?** The protocol needs a way to identify which adjustments belong to a given `PAY` at settlement and to specify how many yao each additional rewind step is worth.
 - **How should nodes identify a reward and its authorization?** An address, amount, and height may be insufficient to identify a unique reward. If the same chain value appears in several address expansions, a `REWIND` target may also have several possible owners. The protocol needs unique references and a rule preventing a single authorization from being reused for different payments.
 - **How should nodes check the maximum rewind count?** Enforcing `cumulative steps ≤ N` requires an initial chain length that nodes can verify. The protocol must also specify the verification work allowed per adjustment and per block.
-- **How should nodes handle ties, forks, and difficulty adjustments?** Open questions include ties between addresses in one block or between blocks on the same parent, proof that the producer controls the winning address, which competing blocks to compare, and fork choice. The initial threshold, on-chain boundaries for each 10-day period, observations used, and adjustment formula also need to be specified.
+- **How is a unique fee recipient determined?** The protocol still needs a tie-breaker for equally close target values, a cutoff for the candidate set, a ledger state at which to read each claimant’s 32 remainders, and settlement rules when no address or several addresses match.
+- **How should nodes choose a chain and adjust difficulty?** Fork choice when several valid blocks share a height, the on-chain boundaries of each 10-day period, the initial threshold, the observations used, and the adjustment formula remain open.
 - **How can the first fee-paying transaction settle?** If the first fee-paying `PAY` after genesis needs its `REWIND` included in an earlier block, and there is no other fee-paying `PAY` ready to settle, the next block cannot qualify. The protocol still needs to define how the genesis state provides the first fee-paying transaction that can settle.
 - **How should hash chains be renewed or upgraded?** The protocol needs a rule for changing addresses when too few rewind steps remain. If SHA-256 faces a practical preimage attack, the project plans to upgrade the algorithm. The activation height and migration rules for old address balances and in-progress transactions remain open. The version 2 example illustrates the transfer-limit calculation. That version’s rules will define its hash algorithm and script format.
 
